@@ -6,19 +6,22 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
-    const file = formData.get("file") as File | null;
+    // Support multiple files
+    const files = formData.getAll("file") as File[];
     const additionalPrompt = formData.get("prompt") as string | null;
 
-    if (!file && !additionalPrompt) {
+    if (files.length === 0 && !additionalPrompt) {
       return NextResponse.json({ error: "No input provided" }, { status: 400 });
     }
 
     const parts: any[] = [];
     
-    if (file) {
+    for (const file of files) {
       const bytes = await file.arrayBuffer();
       const buffer = Buffer.from(bytes);
       const base64Data = buffer.toString("base64");
+      
+      // Gemini natively supports application/pdf and images
       parts.push({
         inlineData: {
           data: base64Data,
@@ -28,18 +31,23 @@ export async function POST(req: NextRequest) {
     }
 
     parts.push({
-      text: `You are an expert AI system extracting coding question details.
-${additionalPrompt ? `\nTEXT PROVIDED BY USER: \n"${additionalPrompt}"\nPlease incorporate this text into your extraction along with the image (if any).\n` : ""}
-Extract the following details carefully:
+      text: `You are an expert AI system extracting coding and academic question details.
+${additionalPrompt ? `\nTEXT PROVIDED BY USER: \n"${additionalPrompt}"\nPlease incorporate this text into your extraction along with the image(s)/document(s) (if any). If multiple images are provided, combine them logically.\n` : ""}
+Extract the following details carefully.
 1. 'problemStatement': The core question or problem description. (String)
 2. 'constraints': A list of mathematical or logical constraints. If none are found, return an empty array. (Array of Strings)
 3. 'inputOutput': A combined summary of the Input Format and Output Format. Describe it cleanly. (String)
-4. 'options': A list of multiple choice options if it is an MCQ. E.g. ['A. O(N)', 'B. O(N log N)']. If there are no options, return an empty array. (Array of Strings)
-5. 'classification': A list of 2-5 tags classifying the problem (e.g., 'DSA', 'Array', 'SQL', 'Medium', 'Hard'). (Array of Strings)`
+4. 'options': A list of multiple choice options if it is an MCQ. E.g. ['A. O(N)', 'B. O(N log N)']. If none, return empty array.
+5. 'classification': A list of exactly 5 tags classifying the problem:
+   - Domain (e.g. 'DSA', 'CS Fundamentals', 'Aptitude')
+   - Category (e.g. 'Array', 'DBMS', 'Mathematics')
+   - Question Type (e.g. 'MCQ', 'CODING', 'SQL')
+   - Difficulty (e.g. 'Easy', 'Medium', 'Hard')
+   - Execution Requirement (e.g. 'requiresCodeExecution', 'requiresSQLExecution', 'noExecutionNeeded')`
     });
 
     const response = await ai.models.generateContent({
-      model: "gemini-3.1-flash-lite",
+      model: "gemini-3.1-flash-lite", // Flash can handle docs and images efficiently
       contents: [
         {
           role: "user",

@@ -25,6 +25,7 @@ export default function Home() {
   const [files, setFiles] = useState<{name: string, size: string, file: File}[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const [isExtracting, setIsExtracting] = useState(false)
+  const [isSigningIn, setIsSigningIn] = useState(false)
   const [questionType, setQuestionType] = useState<string>("Auto Detect")
   const [analysisMode, setAnalysisMode] = useState<string>("deep")
   const [additionalPrompt, setAdditionalPrompt] = useState("")
@@ -171,8 +172,15 @@ export default function Home() {
                 <div className="text-center pointer-events-auto">
                   <h3 className="text-lg font-medium text-white mb-2">Authentication Required</h3>
                   <p className="text-sm text-zinc-400 mb-4">Please sign in to upload and analyze questions.</p>
-                  <Button onClick={() => signIn("google")} className="bg-white text-black hover:bg-zinc-200">
-                    Sign In with Google
+                  <Button 
+                    onClick={() => {
+                      setIsSigningIn(true)
+                      signIn("google")
+                    }} 
+                    disabled={isSigningIn}
+                    className="bg-white text-black hover:bg-zinc-200"
+                  >
+                    {isSigningIn ? "Signing In..." : "Sign In with Google"}
                   </Button>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { signIn, signOut } from "next-auth/react"
 import { Button } from "./ui/Button"
 import { LogOut, User } from "lucide-react"
@@ -9,6 +10,8 @@ interface AuthButtonProps {
 }
 
 export function AuthButton({ session }: AuthButtonProps) {
+  const [isSigningIn, setIsSigningIn] = useState(false)
+
   if (session?.user) {
     return (
       <div className="flex items-center gap-4">
@@ -37,10 +40,14 @@ export function AuthButton({ session }: AuthButtonProps) {
 
   return (
     <Button 
-      onClick={() => signIn("google")}
+      onClick={() => {
+        setIsSigningIn(true)
+        signIn("google")
+      }}
+      disabled={isSigningIn}
       className="bg-blue-600 hover:bg-blue-700 text-white"
     >
-      Sign In with Google
+      {isSigningIn ? "Signing In..." : "Sign In with Google"}
     </Button>
   )
 }

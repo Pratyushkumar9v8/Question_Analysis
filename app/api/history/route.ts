@@ -35,7 +35,7 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json()
-    const { problemStatement, constraints, inputOutput, options, classification, code, reasoning } = body
+    const { problemStatement, constraints, inputOutput, options, classification, code, reasoning, modelResponses, consensusResult, judgeVerdict, confidenceResult } = body
 
     const analysis = await prisma.analysis.create({
       data: {
@@ -46,7 +46,11 @@ export async function POST(req: Request) {
         options: options || [],
         classification: classification || [],
         code: code || "",
-        reasoning: reasoning || ""
+        reasoning: reasoning || "",
+        modelResponses: modelResponses || [],
+        consensusResult: consensusResult || null,
+        judgeVerdict: judgeVerdict || null,
+        confidenceResult: confidenceResult || null
       }
     })
     

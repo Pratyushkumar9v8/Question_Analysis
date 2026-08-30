@@ -7,6 +7,8 @@ import { MultiAIReasoning } from "@/components/analysis/MultiAIReasoning"
 import { VerificationPanel } from "@/components/analysis/VerificationPanel"
 import { CodeExecution } from "@/components/analysis/CodeExecution"
 import { FinalAnswer } from "@/components/analysis/FinalAnswer"
+import { ConsensusPanel } from "@/components/analysis/ConsensusPanel"
+import { JudgePanel } from "@/components/analysis/JudgePanel"
 import { Button } from "@/components/ui/Button"
 import { ArrowLeft, Share, MoreHorizontal } from "lucide-react"
 import Link from "next/link"
@@ -36,7 +38,15 @@ export default function AnalysisWorkspace({ params }: { params: Promise<{ id: st
               options: data.options,
               classification: data.classification
             });
-            setSolverState({ status: 'completed', reasoning: data.reasoning, code: data.code });
+            setSolverState({ 
+              status: 'completed', 
+              reasoning: data.reasoning, 
+              code: data.code,
+              responses: data.modelResponses || [],
+              consensus: data.consensusResult || undefined,
+              judgeVerdict: data.judgeVerdict || undefined,
+              confidenceResult: data.confidenceResult || undefined
+            });
           } else {
             setSolverState({ status: 'error', error: "Analysis not found" });
           }
@@ -52,7 +62,7 @@ export default function AnalysisWorkspace({ params }: { params: Promise<{ id: st
     if (unwrappedParams.id === 'new' && extractedData && solverState.status === 'idle' && !solveInitiated.current) {
       solveInitiated.current = true;
       const solve = async () => {
-        setSolverState({ status: 'solving' });
+        setSolverState({ status: 'solving', responses: [] });
         
         const prompt = `Solve this coding problem conceptually and provide the solution code.
 Problem Statement: ${extractedData.problemStatement}
@@ -60,40 +70,62 @@ Constraints: ${extractedData.constraints.join(", ")}
 Input/Output: ${extractedData.inputOutput}`;
 
         try {
-          const res = await fetch("/api/solve", {
+          const res = await fetch("/api/solve/job", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt })
+            body: JSON.stringify({ prompt, extractedData })
           });
           const data = await res.json();
-          if (res.ok) {
-            // Gemini backend returns `messages` array, we get the last assistant message
-            const messages = data.messages || [];
-            const lastMsg = messages.length > 0 ? messages[messages.length - 1].content : "No response";
+          if (res.ok && data.jobId) {
             
-            // Extract code blocks
-            const codeMatch = lastMsg.match(/```(?:cpp|python|java|javascript|typescript|c|go|rust|cs|php)\n([\s\S]*?)```/);
-            const code = codeMatch ? codeMatch[1] : "";
-            
-            setSolverState({ status: 'completed', reasoning: lastMsg, code });
+            // Poll for job status
+            const pollInterval = setInterval(async () => {
+              const statusRes = await fetch(`/api/solve/job/${data.jobId}`);
+              if (statusRes.ok) {
+                const statusData = await statusRes.json();
+                
+                if (statusData.status === 'completed') {
+                  clearInterval(pollInterval);
+                  
+                  const r = statusData.result;
+                  setSolverState({ 
+                    status: 'completed', 
+                    reasoning: r.reasoning || "", 
+                    code: r.code || "",
+                    responses: r.responses || [],
+                    consensus: r.consensus || undefined,
+                    judgeVerdict: r.judgeVerdict || undefined,
+                    confidenceResult: r.confidenceResult || undefined
+                  });
 
-            // Save to history
-            const saveRes = await fetch("/api/history", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ...extractedData,
-                reasoning: lastMsg,
-                code
-              })
-            });
-            
-            if (saveRes.ok) {
-              const savedData = await saveRes.json();
-              router.replace(`/analysis/${savedData.id}`);
-            }
+                  // Save to history
+                  const saveRes = await fetch("/api/history", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      ...extractedData,
+                      reasoning: r.reasoning || "",
+                      code: r.code || "",
+                      modelResponses: r.responses || [],
+                      consensusResult: r.consensus || null,
+                      judgeVerdict: r.judgeVerdict || null,
+                      confidenceResult: r.confidenceResult || null
+                    })
+                  });
+                  
+                  if (saveRes.ok) {
+                    const savedData = await saveRes.json();
+                    router.replace(`/analysis/${savedData.id}`);
+                  }
+                } else if (statusData.status === 'error') {
+                  clearInterval(pollInterval);
+                  setSolverState({ status: 'error', error: statusData.error || "Failed to solve" });
+                }
+              }
+            }, 2000);
+
           } else {
-            setSolverState({ status: 'error', error: data.error || "Failed to solve" });
+            setSolverState({ status: 'error', error: data.error || "Failed to initiate solve job" });
           }
         } catch (e: any) {
           setSolverState({ status: 'error', error: e.message });
@@ -133,7 +165,7 @@ Input/Output: ${extractedData.inputOutput}`;
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
                   </span>
                 )}
-                {solverState.status === 'solving' ? 'Gemini AI is solving...' : 
+                {solverState.status === 'solving' ? 'Multiple AIs are solving...' : 
                  solverState.status === 'completed' ? 'Processing verification...' : 'Ready'}
               </div>
             </div>
@@ -162,14 +194,30 @@ Input/Output: ${extractedData.inputOutput}`;
           <section className="space-y-4 pt-8 border-t border-zinc-800/50">
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-400">
               <span className="flex items-center justify-center h-6 w-6 rounded-full bg-zinc-900 text-xs">2</span>
-              Gemini AI Solving Phase
+              Multi-Model AI Reasoning
             </div>
             <MultiAIReasoning />
           </section>
 
           <section className="space-y-4 pt-8 border-t border-zinc-800/50">
+            <div className="flex items-center gap-2 text-sm font-medium text-purple-400">
+              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-purple-900/50 text-xs">3</span>
+              Consensus Engine
+            </div>
+            <ConsensusPanel />
+          </section>
+
+          <section className="space-y-4 pt-8 border-t border-zinc-800/50">
+            <div className="flex items-center gap-2 text-sm font-medium text-red-400">
+              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-red-900/50 text-xs">4</span>
+              AI Judge (Critic)
+            </div>
+            <JudgePanel />
+          </section>
+
+          <section className="space-y-4 pt-8 border-t border-zinc-800/50">
             <div className="flex items-center gap-2 text-sm font-medium text-blue-400">
-              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-blue-900/50 text-xs animate-pulse">3</span>
+              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-blue-900/50 text-xs">5</span>
               Code Editor & Execution
             </div>
             <div className="grid lg:grid-cols-[220px_1fr] gap-6">
@@ -180,7 +228,7 @@ Input/Output: ${extractedData.inputOutput}`;
 
           <section className="space-y-4 pt-8 border-t border-zinc-800/50">
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-400">
-              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-zinc-900 text-xs">4</span>
+              <span className="flex items-center justify-center h-6 w-6 rounded-full bg-zinc-900 text-xs">6</span>
               Final Verdict
             </div>
             <FinalAnswer />
@@ -191,4 +239,3 @@ Input/Output: ${extractedData.inputOutput}`;
     </div>
   )
 }
-

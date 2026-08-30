@@ -12,6 +12,8 @@ export function VerificationPanel() {
   const isSolving = solverState.status === "solving"
   const hasCode = isCompleted && !!solverState.code
 
+  const isMcqOrTheory = extractedData?.classification?.includes("noExecutionNeeded");
+
   const checks = [
     {
       id: 1,
@@ -34,8 +36,8 @@ export function VerificationPanel() {
     {
       id: 4,
       label: "Code extracted",
-      status: hasCode ? "passed" : isCompleted ? "failed" : "pending",
-      detail: hasCode ? "Code block found in response" : isCompleted ? "No code block in response" : "Pending",
+      status: hasCode ? "passed" : (isMcqOrTheory && isCompleted) ? "passed" : isCompleted ? "failed" : "pending",
+      detail: hasCode ? "Code block found in response" : (isMcqOrTheory && isCompleted) ? "Not required for theory question" : isCompleted ? "No code block in response" : "Pending",
     },
   ]
 

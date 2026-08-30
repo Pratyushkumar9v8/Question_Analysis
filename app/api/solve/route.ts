@@ -1,34 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { AIOrchestrator } from "@/lib/ai/orchestrator";
+import { ConsensusEngine } from "@/lib/ai/consensus";
+import { AIJudge } from "@/lib/ai/judge";
+import { ConfidenceEngine } from "@/lib/ai/confidence";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const orchestrator = new AIOrchestrator();
+const consensusEngine = new ConsensusEngine();
+const aiJudge = new AIJudge();
+const confidenceEngine = new ConfidenceEngine();
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { prompt } = body;
+    const { prompt, extractedData } = body;
 
     if (!prompt) {
       return NextResponse.json({ error: "No prompt provided" }, { status: 400 });
     }
+    
+    const classification = extractedData?.classification || [];
 
-    // Call Gemini API to solve the problem
-    const response = await ai.models.generateContent({
-      model: "gemini-3.1-flash-lite",
-      contents: prompt,
-      config: {
-        systemInstruction: "You are an expert competitive programmer and software engineer. Solve the given coding problem, explain the reasoning step-by-step, and provide the solution in a clean code block.",
-      }
-    });
+    const responses = await orchestrator.runParallel(prompt, classification);
+    
+    // Choose the first successful response as the legacy reasoning/code
+    const successfulResponse = responses.find(r => !r.error && r.candidateCode);
 
-    if (response.text) {
-      // Mocking the structure expected by the frontend
-      return NextResponse.json({
-        messages: [{ role: "assistant", content: response.text }]
-      }, { status: 200 });
-    } else {
-      return NextResponse.json({ error: "Failed to generate solution" }, { status: 500 });
+    // Run consensus engine
+    const consensus = await consensusEngine.evaluate(prompt, responses.filter(r => !r.error));
+
+    // Run Judge if disagreement exists
+    let judgeVerdict = null;
+    if (consensus.hasDisagreement && extractedData) {
+       judgeVerdict = await aiJudge.evaluate(prompt, extractedData, responses.filter(r => !r.error), consensus);
     }
+    
+    // Run Confidence Engine
+    const confidenceResult = confidenceEngine.evaluate(consensus, judgeVerdict, 95);
+
+    return NextResponse.json({
+      responses,
+      consensus,
+      judgeVerdict,
+      confidenceResult,
+      messages: [{ role: "assistant", content: successfulResponse ? successfulResponse.answer : "All models failed" }],
+      legacyCode: successfulResponse ? successfulResponse.candidateCode : "",
+      legacyReasoning: successfulResponse ? successfulResponse.reasoningSummary : ""
+    }, { status: 200 });
 
   } catch (error: any) {
     console.error("Solve API error:", error);
